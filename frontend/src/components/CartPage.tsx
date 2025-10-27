@@ -1,118 +1,120 @@
-// src/components/CartPage.tsx
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { colors, font } from "../theme";
-import { supabase } from "../supabaseClient";
 
-interface CartItem {
-  id: string;
-  name: string;
-  price: number;
-  quantity: number;
-  image: string;
+interface Product {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  category: string;
+  image: string;
+  stock: number;
+  featured: boolean;
+}
+interface CartItem extends Product {
+  quantity: number;
 }
 
-const USER_ID = "demo-user"; // replace with real user ID later
-
 const CartPage: React.FC = () => {
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const CART_PREFIX = `cart:${USER_ID}:`;
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
 
-  // Fetch cart items from Supabase
-  const fetchCart = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("kv_store_2aaac50d")
-        .select("key, value")
-        .like("key", CART_PREFIX);
+  // Function to save cart to local storage and update Layout
+  const saveCart = (newCart: CartItem[]) => {
+    localStorage.setItem("cart", JSON.stringify(newCart));
+    setCartItems(newCart);
+    window.dispatchEvent(new Event('cartUpdated')); 
+  }
+  
+  useEffect(() => {
+    // Load cart on component mount
+    const storedCart = localStorage.getItem("cart");
+    setCartItems(storedCart ? JSON.parse(storedCart) : []);
+  }, []);
 
-      if (error) throw error;
-
-      const cartItems = data?.map((item: any) => item.value) || [];
-      setCart(cartItems);
-    } catch (err) {
-      console.error("Failed to fetch cart:", err);
-    }
-  };
-
-  useEffect(() => {
-    fetchCart();
-  }, []);
-
-  // Update cart in Supabase
-  const updateCartItem = async (item: CartItem) => {
-    try {
-      const cartKey = `${CART_PREFIX}${item.id}`;
-      if (item.quantity <= 0) {
-        // Remove from Supabase if quantity is 0
-        const { error } = await supabase
-          .from("kv_store_2aaac50d")
-          .delete()
-          .eq("key", cartKey);
-        if (error) throw error;
-      } else {
-        // Upsert item
-        const { error } = await supabase
-          .from("kv_store_2aaac50d")
-          .upsert({ key: cartKey, value: item });
-        if (error) throw error;
+  const updateQuantity = (productId: string, delta: number) => {
+    const newCart = cartItems.map(item => {
+      if (item.id === productId) {
+        return { ...item, quantity: Math.max(1, item.quantity + delta) };
       }
-      fetchCart(); // refresh cart
-    } catch (err) {
-      console.error("Failed to update cart:", err);
-    }
+      return item;
+    });
+    saveCart(newCart);
   };
 
-  const increment = (id: string) => {
-    const updatedItem = cart.find(item => item.id === id);
-    if (updatedItem) {
-      updatedItem.quantity += 1;
-      updateCartItem(updatedItem);
-    }
+  const removeItem = (productId: string) => {
+    const newCart = cartItems.filter(item => item.id !== productId);
+    saveCart(newCart);
   };
 
-  const decrement = (id: string) => {
-    const updatedItem = cart.find(item => item.id === id);
-    if (updatedItem) {
-      updatedItem.quantity -= 1;
-      updateCartItem(updatedItem);
-    }
-  };
-
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-  if (cart.length === 0) {
-    return (
-      <div css={css`padding: 20px; font-family: ${font};`}>
-        <h1 css={css`color: ${colors.primary};`}>Your cart is empty 😢</h1>
-        <Link to="/" css={css`color: ${colors.primary}; text-decoration: none;`}>Go back to shopping</Link>
-      </div>
-    );
+  const total = useMemo(() => {
+    return cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  }, [cartItems]);
+  
+  const handleCheckout = () => {
+    alert("Checkout functionality is pending! Total: $" + total.toFixed(2));
+    // Here you would typically integrate with a payment processor
   }
 
-  return (
-    <div css={css`padding: 20px; font-family: ${font}; background: ${colors.background}; min-height: 100vh;`}>
-      <h1 css={css`color: ${colors.primary}; margin-bottom: 20px;`}>Your Cart 🛒</h1>
-      <div css={css`display: flex; flex-direction: column; gap: 15px;`}>
-        {cart.map(item => (
-          <div key={item.id} css={css`display: flex; align-items: center; gap: 15px; border: 1px solid #eee; border-radius: 10px; padding: 10px; background: ${colors.card};`}>
-            <img src={item.image} alt={item.name} css={css`width: 80px; height: 80px; object-fit: cover; border-radius: 8px;`} />
-            <div css={css`flex: 1;`}>
-              <h3 css={css`margin: 0 0 5px 0; color: ${colors.primary};`}>{item.name}</h3>
-              <p css={css`margin: 0 0 5px 0;`}>${item.price} x {item.quantity} = ${(item.price * item.quantity).toFixed(2)}</p>
-              <div>
-                <button onClick={() => decrement(item.id)} css={css`margin-right: 5px; padding: 5px 10px; border-radius: 5px; border: none; cursor: pointer; background: #ddd;`}>-</button>
-                <button onClick={() => increment(item.id)} css={css`padding: 5px 10px; border-radius: 5px; border: none; cursor: pointer; background: #ddd;`}>+</button>
+  return (
+    <div css={css`padding: 20px; font-family: ${font}; background: ${colors.background}; min-height: 100vh;`}>
+      <h1 css={css`color: ${colors.primary}; margin-bottom: 20px; text-align: center;`}>Your Cutify Cart 🛍️</h1>
+
+      {cartItems.length === 0 ? (
+        <div css={css`text-align: center; padding: 50px; border: 2px dashed ${colors.secondary}; border-radius: 10px;`}>
+          <p css={css`font-size: 1.2rem;`}>Your cart is empty! Go find some cute stuff.</p>
+          <Link to="/" css={css`color: ${colors.primary}; text-decoration: none; font-weight: bold;`}>
+            Browse Products
+          </Link>
+        </div>
+      ) : (
+        <div css={css`display: flex; gap: 30px; flex-wrap: wrap;`}>
+          
+          {/* Cart Items List */}
+          <div css={css`flex: 3; min-width: 300px;`}>
+            {cartItems.map(item => (
+              <div key={item.id} css={css`display: flex; gap: 20px; background: ${colors.card}; padding: 15px; margin-bottom: 10px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);`}>
+                <img src={item.image} alt={item.name} css={css`width: 80px; height: 80px; object-fit: cover; border-radius: 6px;`} />
+                <div css={css`flex: 1;`}>
+                  <Link to={`/product/${item.id}`} css={css`font-weight: bold; color: ${colors.primary}; text-decoration: none;`}>{item.name}</Link>
+                  <p css={css`margin: 5px 0 10px 0;`}>${item.price.toFixed(2)}</p>
+                  
+                  {/* Quantity controls */}
+                  <div css={css`display: flex; align-items: center;`}>
+                    <button onClick={() => updateQuantity(item.id, -1)} css={css`padding: 5px 10px; background: ${colors.secondary}; border: none; border-radius: 5px 0 0 5px; cursor: pointer;`}>-</button>
+                    <span css={css`padding: 5px 10px; border: 1px solid ${colors.secondary}; background: white;`}>{item.quantity}</span>
+                    <button onClick={() => updateQuantity(item.id, 1)} css={css`padding: 5px 10px; background: ${colors.secondary}; border: none; border-radius: 0 5px 5px 0; cursor: pointer;`}>+</button>
+                    <button onClick={() => removeItem(item.id)} css={css`margin-left: 20px; background: none; border: none; color: red; cursor: pointer; font-size: 1rem;`}>Remove</button>
+                  </div>
+                </div>
+                <div css={css`font-weight: bold;`}>
+                  ${(item.price * item.quantity).toFixed(2)}
+                </div>
               </div>
-            </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <h2 css={css`margin-top: 20px; color: ${colors.primary};`}>Total: ${total.toFixed(2)}</h2>
-    </div>
-  );
+          
+          {/* Summary / Checkout */}
+          <div css={css`flex: 1; min-width: 250px; background: ${colors.card}; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); align-self: flex-start;`}>
+            <h3 css={css`margin-top: 0; color: ${colors.primary};`}>Order Summary</h3>
+            <div css={css`display: flex; justify-content: space-between; margin-bottom: 15px;`}>
+              <p>Subtotal ({cartItems.length} items):</p>
+              <p>${total.toFixed(2)}</p>
+            </div>
+            
+            <button 
+              onClick={handleCheckout} 
+              css={css`width: 100%; background: ${colors.primary}; color: white; padding: 12px; border: none; border-radius: 8px; font-size: 1.1rem; cursor: pointer; &:hover { opacity: 0.9; }`}
+            >
+              Proceed to Checkout
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default CartPage;
